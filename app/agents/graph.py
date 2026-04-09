@@ -1,19 +1,18 @@
-import json
 from typing import TypedDict, Annotated, Sequence, Dict, Any, Optional
 import operator
 from langgraph.graph import StateGraph, END
 from langchain_openai import ChatOpenAI
+from app.utils.common import extract_text_content
+from app.services.mcp_service import run_mcp_tool
+from app.services.retrieval_service import retrieve
+from app.services.embedding_service import embed_texts
+from app.services.llm_service import generate_answer
 
 # Handle missing API key gracefully
 try:
     llm = ChatOpenAI(model="gpt-4o")
 except Exception:
     llm = None
-
-from ..services.mcp_service import run_mcp_tool
-from ..services.retrieval_service import retrieve
-from ..services.embedding_service import embed_texts
-from ..services.llm_service import generate_answer
 
 class AgentState(TypedDict):
     messages: Annotated[Sequence[dict], operator.add]
@@ -23,31 +22,6 @@ class AgentState(TypedDict):
     thread_id: Optional[str]  # Thread identifier
     filesystem_root: Optional[str]  # Filesystem root
 
-def extract_text_content(result) -> str:
-    """
-    Extract clean text from MCP result.
-    Handles TextContent, list of TextContent, or regular string.
-    """
-    # If it's a list (like in the image you showed)
-    if isinstance(result, list):
-        texts = []
-        for item in result:
-            if hasattr(item, 'text'):
-                texts.append(item.text)
-            elif isinstance(item, str):
-                texts.append(item)
-        return "\n".join(texts) if texts else str(result)
-    
-    # If it's a TextContent object
-    if hasattr(result, 'text'):
-        return result.text
-    
-    # If it's a string
-    if isinstance(result, str):
-        return result
-    
-    # Default
-    return str(result)
 
 # --- RAG Node (the old agent) ---
 async def research_node(state: AgentState) -> AgentState:

@@ -11,12 +11,6 @@ langchain>=0.1.0
 langchain-openai>=0.0.2
 qdrant-client>=1.7.0
 mcp
-psycopg2-binary==2.9.9
-sqlalchemy==2.0.23
-alembic==1.13.1
-PyJWT>=2.8.0
-email-validator
 pydantic-settings==2.1.0
 httpx==0.25.2
 elasticsearch==8.11.0
-supabase==2.5.0

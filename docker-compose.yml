@@ -1,11 +1,9 @@
-version: "3.8"
-
 services:
-
   app:
     build: .
+    # Host 8001 avoids clashing with another stack on 8000 (change if you free 8000).
     ports:
-      - "8000:8000"
+      - "8001:8000"
     volumes:
       - .:/app
     dns:
@@ -18,27 +16,11 @@ services:
       - QDRANT_COLLECTION=rag_collection
       - EMBEDDING_MODEL=text-embedding-3-small
       - LLM_MODEL=gpt-4o-mini
-      - DATABASE_URL=postgresql://postgres:password@postgres:5432/rag_ai_db
-      - JWT_SECRET_KEY=${JWT_SECRET_KEY}
-      - JWT_ALGORITHM=${JWT_ALGORITHM:-HS256}
-      - ACCESS_TOKEN_EXPIRE_MINUTES=${ACCESS_TOKEN_EXPIRE_MINUTES:-30}
       - ELASTICSEARCH_URL=http://elasticsearch:9200
       - ELASTICSEARCH_INDEX=rag_documents
     depends_on:
-      - postgres
       - qdrant
       - elasticsearch
-
-  postgres:
-    image: postgres:15
-    environment:
-      - POSTGRES_USER=postgres
-      - POSTGRES_PASSWORD=password
-      - POSTGRES_DB=rag_ai_db
-    ports:
-      - "5432:5432"
-    volumes:
-      - postgres_data:/var/lib/postgresql/data
 
   qdrant:
     image: qdrant/qdrant:latest
@@ -68,6 +50,5 @@ services:
       - elasticsearch
 
 volumes:
-  postgres_data:
   qdrant_data:
   elasticsearch_data:

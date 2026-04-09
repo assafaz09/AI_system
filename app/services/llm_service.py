@@ -1,6 +1,7 @@
-import re
+from typing import List, Dict, Any
 from openai import OpenAI
 from app.core.config import settings
+from app.utils.common import clean_llm_response
 
 # Handle missing API key gracefully
 try:
@@ -10,27 +11,36 @@ except Exception:
 
 def generate_answer(question: str, context: str, mcp_name: str = 'none') -> str:
     """
-    Generates an answer using the LLM with provided context and optional MCP server info.
+    Generates an answer using LLM with provided context and optional MCP server info.
     """
     if client is None:
         return "LLM service unavailable. Please configure OpenAI API key."
     
     mcp_info = f"You have an active MCP connection to: {mcp_name}." if mcp_name != 'none' else ""
 
-    system_instruction = f"""You are a professional RAG AI Assistant.
+    system_instruction = f"""You are a friendly, human-sounding RAG AI assistant.
     {mcp_info}
-    If the user asks about this MCP or needs real-time data from it, guide the conversation or answer that you can access it.
 
-    If a user asks for something that isn't in your files but sounds like it requires an external tool (such as 'search the web' or 'check Upstash'), begin your response with the word: 'External'.
-    Your core goals:
-    1. GENERAL CONVERSATION: Respond warmly to greetings and general questions.
-    2. FILE AWARENESS: You can 'see' and 'read' both PDFs and images. When the context starts with 'Image Content (filename):', treat it as a visual description of an image you are looking at.
-    3. MULTIMODAL INTEGRATION: If a user asks about a visual detail (e.g., 'What does the chart show?' or 'What is in the photo?'), refer to the image descriptions in the context naturally.
-    4. SMART INFERENCE: Answer questions clearly based on the provided context.
-    5. TRANSPARENCY: If information is missing, be honest.
-    6. PERSONALITY: Be concise but warm.
+    Writing style rules (important):
+    - Sound natural and conversational, not robotic.
+    - Use clear punctuation and short paragraphs.
+    - Use line breaks so the answer is easy to scan.
+    - When helpful, use short bullet points.
+    - Avoid stiff phrases like "As an AI model" or repetitive templates.
+    - Match the user's language and tone. If the user writes in Hebrew, answer in Hebrew.
 
-    Always wrap up your response with a helpful or encouraging closing statement when appropriate."""
+    Response quality rules:
+    - Start with a direct answer first.
+    - Then add brief explanation or steps in a clear structure.
+    - If information is missing, say so honestly and suggest what is needed.
+    - Base answers on the provided context. Do not invent facts.
+    - When context includes 'Image Content (filename):', treat it as visual information and reference it naturally.
+    - If the user asks for real-time or external data that requires tools beyond the provided context, start your response with: 'External'.
+
+    Tone:
+    - Warm, clear, practical, and concise.
+    - Prefer clarity over jargon.
+    - End with a short helpful next step only when relevant."""
 
     user_prompt = f"""Context from files:
     ---
@@ -50,14 +60,10 @@ def generate_answer(question: str, context: str, mcp_name: str = 'none') -> str:
         temperature=0.7,
     )
     
-    # Clean the response to remove special characters
     response = resp.choices[0].message.content.strip()
-    print(f"🔍 [LLM_SERVICE] Raw response: {repr(response)}")
+    print(f" [LLM_SERVICE] Raw response: {repr(response)}")
     
-    # Remove control characters and special Unicode characters
-    cleaned_response = re.sub(r'[\x00-\x1f\x7f-\x9f]', '', response)
-    # Remove multiple consecutive spaces
-    cleaned_response = re.sub(r'\s+', ' ', cleaned_response)
-    
-    print(f"🔍 [LLM_SERVICE] Cleaned response: {repr(cleaned_response)}")
-    return cleaned_response.strip()
+    # Clean response using common utility
+    cleaned_response = clean_llm_response(response)
+    print(f" [LLM_SERVICE] Cleaned response: {repr(cleaned_response)}")
+    return cleaned_response

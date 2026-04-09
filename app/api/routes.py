@@ -2,14 +2,15 @@ from fastapi import APIRouter, HTTPException, UploadFile, File
 from app.db.vector_db import get_qdrant_client
 from app.schemas.schemas import IngestRequest, QueryRequest, QueryResponse
 from app.services.ingestion_service import ingest_documents
-from app.services.embedding_service import embed_texts
-from app.services.embedding_service import generate_embedding
+from app.services.embedding_service import embed_texts, generate_embedding
 from app.services.retrieval_service import retrieve
 from app.services.llm_service import generate_answer
 from app.utils.file_parser import parse_file
 from app.utils.chunking import chunk_text
 from app.services.vision_service import process_image_for_rag
 from app.core.config import settings
+from app.utils.common import validate_file_extension, create_error_response, create_success_response
+from app.utils.constants import IMAGE_EXTENSIONS, ERROR_MESSAGES, SUCCESS_MESSAGES
 from qdrant_client.http.models import PointStruct
 from uuid import uuid4
 import os
@@ -27,62 +28,51 @@ async def ingest(req: IngestRequest):
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
-IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp"}
-
 @router.post("/upload")
 async def upload_file(file: UploadFile = File(...)):
-    print(f"\n🚀 DEBUG START: Processing file: {file.filename}")
-    
     try:
         file_ext = os.path.splitext(file.filename)[1].lower()
         metadata_base = {"filename": file.filename}
         points = []
 
-        # 1. Handle images (converted to single textual description)
-        if file_ext in IMAGE_EXTENSIONS:
-            print(f"DEBUG: Processing as IMAGE")
+        # Handle images
+        if validate_file_extension(file.filename, IMAGE_EXTENSIONS):
             image_bytes = await file.read()
             vision_result = await process_image_for_rag(image_bytes, file.filename)
             
             content = vision_result.get("text", "")
             if content:
-                vector = generate_embedding(content)
+                vector = await generate_embedding(content)
                 points.append(PointStruct(
                     id=str(uuid4()),
                     vector=vector,
                     payload={"text": content, "type": "image", **metadata_base, **vision_result.get("metadata", {})}
                 ))
 
-        # 2. Handle documents (PDF / text) with Chunking
+        # Handle documents
         else:
-            print(f"DEBUG: Processing as DOCUMENT ({file_ext})")
             file_bytes = await file.read()
             raw_text = ""
 
             if file_ext == ".pdf":
-                # Extract text from all PDF pages
                 with fitz.open(stream=file_bytes, filetype="pdf") as doc:
                     raw_text = chr(12).join([page.get_text() for page in doc])
             else:
-                # Regular text files / Markdown
                 raw_text = file_bytes.decode("utf-8")
 
             if not raw_text.strip():
-                print(f"⚠️ DEBUG WARNING: No text extracted from {file.filename}")
-                return {"status": "warning", "message": "No text content found."}
+                return create_error_response(ERROR_MESSAGES["no_content"])
 
-            # Chunking logic: break text into chunks of 1000 characters with overlap
-            # Overlap helps maintain context between paragraphs
+            # Chunking logic
             chunk_size = 1000
             overlap = 200
             chunks = [raw_text[i:i + chunk_size] for i in range(0, len(raw_text), chunk_size - overlap)]
-            
-            print(f"DEBUG: Created {len(chunks)} chunks for document.")
 
             for i, chunk in enumerate(chunks):
-                if not chunk.strip(): continue
+                if not chunk.strip():
+                    continue
                 
-                vector = generate_embedding(chunk)
+                vector = await generate_embedding(chunk)
                 points.append(PointStruct(
                     id=str(uuid4()),
                     vector=vector,
@@ -94,28 +84,25 @@ async def upload_file(file: UploadFile = File(...)):
                     }
                 ))
 
-        # 3. Save to Qdrant
+        # Save to Qdrant
         if points:
             client = get_qdrant_client()
-            print(f"DEBUG: Upserting {len(points)} points to Qdrant...")
             client.upsert(
                 collection_name=settings.QDRANT_COLLECTION,
                 wait=True,
                 points=points
             )
-            print(f"✅ DEBUG SUCCESS: {file.filename} processed into {len(points)} vectors.")
-            return {
-                "status": "success", 
-                "filename": file.filename, 
-                "chunks_ingested": len(points)
-            }
+            return create_success_response(
+                {
+                    "filename": file.filename, 
+                    "chunks_ingested": len(points)
+                },
+                SUCCESS_MESSAGES["file_processed"]
+            )
         else:
-            return {"status": "error", "message": "No embeddable content found."}
+            return create_error_response(ERROR_MESSAGES["no_content"])
 
     except Exception as e:
-        print(f"❌ DEBUG ERROR: {str(e)}")
-        import traceback
-        traceback.print_exc()
         raise HTTPException(status_code=500, detail=str(e))
 
 @router.get("/assets")
